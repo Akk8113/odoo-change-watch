@@ -43,11 +43,11 @@ from ._result_format import ALLOWED_RISKS, MAX_FILES_PER_CHANGE
 
 # ---- OpenRouter free models allowed for real runs ----
 ALLOWED_FREE_MODELS = [
+    "baidu/ernie-5.5-flash-preview:free",
     "nvidia/nemotron-3-ultra-550b-a55b:free",
     "nvidia/nemotron-3.5-lightning:free",
     "nvidia/nemotron-3.5-super-vl:free",
     "particle-ai/particle-1:free",
-    "baidu/ernie-5.5-flash-preview:free",
     "google/gemma-4-31b-it:free",
 ]
 
@@ -105,10 +105,10 @@ class ModelClient:
                     "messages": messages,
                     "temperature": 0.3,
                     "max_tokens": OPENROUTER_OUTPUT_TOKENS,
+                    "tool_choice": "required",
                 }
                 if tools:
                     params["tools"] = tools
-                    params["tool_choice"] = tool_choice
                     params["extra_body"] = {
                         "provider": {
                             "require_parameters": True,
