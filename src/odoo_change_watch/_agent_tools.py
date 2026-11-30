@@ -128,7 +128,7 @@ def get_agent_tools() -> list[dict[str, Any]]:
 
 def execute_tool_call(
     name: str,
-    args: dict[str, Any],
+    args: dict[str, Any] | str,
     ctx: dict[str, Any],
 ) -> tuple[str, dict[str, Any] | None]:
     """Execute a validated agent tool call.
@@ -142,6 +142,15 @@ def execute_tool_call(
     Returns (content, final_action) where final_action is a dict with
     "review" and/or "flag_for_human" keys for terminal tools, or None.
     """
+    # Accept args as a dict or a JSON string (models may send either)
+    if isinstance(args, str):
+        try:
+            args = json.loads(args) if args.strip() else {}
+        except json.JSONDecodeError:
+            raise ToolError(f"tool arguments for '{name}' are not valid JSON")
+    if not isinstance(args, dict):
+        raise ToolError(f"tool arguments for '{name}' must be a JSON object")
+
     if name == "get_change":
         files = clean_file_list(ctx.get("files") or [], max_files=MAX_FILES_PER_CHANGE)
         content = json.dumps({

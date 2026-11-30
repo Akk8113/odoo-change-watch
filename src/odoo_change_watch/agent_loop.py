@@ -71,8 +71,6 @@ class ModelClient:
             self._is_fake = True
             self.reported_cost = 0.0
             return
-
-        # Real OpenRouter path
         import openai
 
         self.client = openai.OpenAI(
@@ -94,8 +92,7 @@ class ModelClient:
         tool_choice: str = "auto",
     ) -> dict[str, Any]:
         if self._is_fake:
-            fake = FakeModel()
-            return fake.chat_with_tools(messages, tools if tools else [])
+            return self.model.chat_with_tools(messages, tools if tools else [])
 
         import openai
 
@@ -252,16 +249,32 @@ def _run_agent_on_change(
         tool_rounds += 1
 
         response = client.chat_with_tools(messages, tools)
-        assistant_msg = {
-            "role": "assistant",
-            "content": response.get("text", ""),
-        }
-        if response.get("tool_calls"):
-            assistant_msg["tool_calls"] = response["tool_calls"]
+
+        # Normalize response into a clean structure
+        msg = response.get("choices", [{}])[0].get("message", {})
+        text = msg.get("content") or response.get("text", "")
+        tool_calls_raw = msg.get("tool_calls") or []
+
+        assistant_msg = {"role": "assistant", "content": text}
+        if tool_calls_raw:
+            normalized_tool_calls = []
+            for tc in tool_calls_raw:
+                if "function" in tc and isinstance(tc["function"], dict):
+                    name = tc["function"].get("name")
+                    args = tc["function"].get("arguments", {})
+                else:
+                    name = tc.get("name")
+                    args = tc.get("arguments", {})
+                normalized_tool_calls.append({
+                    "id": tc.get("id", f"call_{tool_rounds}"),
+                    "name": name,
+                    "arguments": args,
+                })
+            assistant_msg["tool_calls"] = normalized_tool_calls
         messages.append(assistant_msg)
 
         # If no tool calls, the model didn't act — one reminder then fail
-        if not response.get("tool_calls"):
+        if not assistant_msg.get("tool_calls"):
             messages.append({
                 "role": "user",
                 "content": "You must use a tool. Call get_change() to begin.",
@@ -270,7 +283,7 @@ def _run_agent_on_change(
 
         # Execute each tool call
         all_results: list[dict[str, Any]] = []
-        for tc in response["tool_calls"]:
+        for tc in assistant_msg.get("tool_calls", []):
             # Normalize tool call format: handle both flat and OpenAI nested format
             if "function" in tc and isinstance(tc["function"], dict):
                 name = tc["function"].get("name")

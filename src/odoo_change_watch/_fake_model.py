@@ -23,6 +23,8 @@ class FakeModel:
 
     def __init__(self) -> None:
         self.id = "FAKE/model:free"
+        # Track call count across chat_with_tools calls within the same model instance
+        self._call_count = 0
 
     def chat(self, messages: list[dict[str, Any]], *, tools=None, **kwargs: Any) -> dict[str, Any]:
         """Return a fake chat completion response.
@@ -31,6 +33,12 @@ class FakeModel:
         code can handle it without changes.
         """
         # Mark clearly it's fake
+        self._call_count += 1
+
+        # Determine which step this is (simulate a model that eventually produces a review)
+        step = self._call_count
+
+        # Base response structure
         response = {
             "id": f"chatcmpl-fake-{self.id.replace('/', '-')}",
             "object": "chat.completion",
@@ -54,16 +62,44 @@ class FakeModel:
             },
         }
 
-        # Add fake tool_calls if tools parameter is a non-empty list
-        if tools and isinstance(tools, list) and len(tools) > 0:
+        # Add fake tool_calls based on call number (simulate model progress)
+        if step == 1:
+            # Step 1: call get_change
             response["choices"][0]["message"]["tool_calls"] = [
                 {
                     "id": "call_1",
                     "type": "function",
                     "function": {
-                        "name": "flag_for_human",
+                        "name": "get_change",
+                        "arguments": "{}",
+                    },
+                }
+            ]
+        elif step == 2:
+            # Step 2: call get_file_diff on the first file
+            response["choices"][0]["message"]["tool_calls"] = [
+                {
+                    "id": "call_2",
+                    "type": "function",
+                    "function": {
+                        "name": "get_file_diff",
+                        "arguments": json.dumps({"path": "addons/account/models/tax.py"}),
+                    },
+                }
+            ]
+        elif step >= 3:
+            # Step 3+: submit_review with evidence (succeeds after reading diff)
+            response["choices"][0]["message"]["tool_calls"] = [
+                {
+                    "id": "call_3",
+                    "type": "function",
+                    "function": {
+                        "name": "submit_review",
                         "arguments": json.dumps({
-                            "reason": "This is a fake tool call test"
+                            "risk": "low",
+                            "summary": "Minor tax rounding fix",
+                            "what_to_test": "Test tax calculation on invoices",
+                            "evidence_paths": ["addons/account/models/tax.py"],
                         }),
                     },
                 }

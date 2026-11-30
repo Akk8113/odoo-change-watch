@@ -283,11 +283,11 @@ def test_fake_model_response_structure():
     assert "choices" in response
     assert len(response["choices"]) > 0
     assert "message" in response["choices"][0]
-    # Should have a tool call
+    # Should have a tool call (get_change on first call)
     msg = response["choices"][0]["message"]
     assert "tool_calls" in msg
     assert len(msg["tool_calls"]) > 0
-    assert msg["tool_calls"][0]["function"]["name"] == "flag_for_human"
+    assert msg["tool_calls"][0]["function"]["name"] == "get_change"
     print("OK: test_fake_model_response_structure passed")
 
 
