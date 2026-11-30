@@ -1,0 +1,27 @@
+PLAN.md
+PROGRESS.md
+application/
+.claude/
+secrets/
+.env
+__pycache__/
+*.pyc
+*.pyo
+*.env
+.DS_Store
+.vscode/
+.idea/
+*.log
+.venv/
+venv/
+.env.local
+.coverage
+htmlcov/
+.pytest_cache/
+mypy.cache/
+.ruff_cache/
+
+# Local results and state
+result.json
+docs/RUNS.md
+docs/INCIDENTS.md
