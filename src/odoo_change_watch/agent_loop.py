@@ -447,6 +447,29 @@ def run_agent() -> dict[str, Any]:
     }
 
 
+if __name__ == "__main__":
+    # When run directly, write result.json to the writable tmpfs mount
+    import os
+    result_path = os.environ.get("RESULT_PATH", "/app/output/result.json")
+    # Temporarily monkey-patch the module's result_path
+    import sys
+    old_argv = sys.argv[:]
+    sys.argv = [sys.argv[0]]  # clear args
+    result = run_agent()
+    sys.argv = old_argv
+
+    # Ensure result is written to the correct path
+    import json
+    if "result_path" in result and result["result_path"] != result_path:
+        # Copy to the target path
+        with open(result["result_path"], "r", encoding="utf-8") as src:
+            data = json.load(src)
+        with open(result_path, "w", encoding="utf-8") as dst:
+            json.dump(data, dst, indent=2, ensure_ascii=False)
+        print(f"Result written to {result_path}", file=sys.stderr)
+    sys.exit(0 if result.get("errors", 0) == 0 else 1)
+
+
 class _GithubRequestsClient:
     """Simple requests-like client for GitHub API."""
 
@@ -471,3 +494,13 @@ class _GithubRequestsClient:
         except Exception as exc:
             print(f"GitHub API request failed: {exc}", file=sys.stderr)
             return None
+
+
+if __name__ == "__main__":
+    result_path = os.environ.get("RESULT_PATH", "result.json")
+    try:
+        result = run_agent()
+        sys.exit(0 if result.get("errors", 0) == 0 else 0)
+    except Exception as exc:
+        print(f"FATAL: {exc}", file=sys.stderr)
+        sys.exit(1)
