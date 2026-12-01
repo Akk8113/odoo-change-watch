@@ -21,6 +21,10 @@ jobs:
     env:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       ANTHROPIC_MODEL: baidu/ernie-5.5-flash-preview:free
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+      GITHUB_EVENT_NAME: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@v4.2.2
         with:
@@ -42,13 +46,13 @@ jobs:
             --memory=512m \
             --cpus=1 \
             -v ${{ github.workspace }}/output:/app/output \
-            -e OPENROUTER_API_KEY \
-            -e ANTHROPIC_MODEL \
-            -e GITHUB_TOKEN \
-            -e GITHUB_REPOSITORY \
-            -e GITHUB_RUN_ID \
-            -e GITHUB_EVENT_NAME \
-            -e RESULT_PATH=/app/output/result.json \
+            -e "OPENROUTER_API_KEY=${{ secrets.OPENROUTER_API_KEY }}" \
+            -e "ANTHROPIC_MODEL=baidu/ernie-5.5-flash-preview:free" \
+            -e "GITHUB_TOKEN=${{ github.token }}" \
+            -e "GITHUB_REPOSITORY=${{ github.repository }}" \
+            -e "GITHUB_RUN_ID=${{ github.run_id }}" \
+            -e "GITHUB_EVENT_NAME=${{ github.event_name }}" \
+            -e "RESULT_PATH=/app/output/result.json" \
             odoo-change-watch:latest
       - uses: actions/upload-artifact@v4.6.2
         with:
@@ -64,7 +68,7 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@v4.2.2
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4.2.1
