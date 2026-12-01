@@ -7,7 +7,6 @@ RUN pip install --no-cache-dir openai requests python-dotenv
 
 # Copy source code
 COPY src/ ./src/
-COPY tests/ ./tests/
 COPY Dockerfile .
 
 # Use read-only filesystem with minimal capabilities
