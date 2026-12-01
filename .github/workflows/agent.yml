@@ -44,6 +44,7 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
+          mkdir -p output
           docker volume create result-volume
           docker run --rm \
             --read-only \
@@ -60,7 +61,10 @@ jobs:
             -e GITHUB_EVENT_NAME \
             -e RESULT_PATH=/app/output/result.json \
             odoo-change-watch:latest
-          docker cp $(docker create --rm --volume result-volume:/app/output odoo-change-watch:latest true):/app/output/result.json ./result.json
+          docker run --rm \
+            -v result-volume:/app/output \
+            alpine:latest \
+            cp /app/output/result.json /dev/stdout > output/result.json
           docker volume rm result-volume
       - uses: actions/upload-artifact@v4.6.2
         with:
