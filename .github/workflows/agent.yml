@@ -47,7 +47,10 @@ jobs:
             -e GITHUB_REPOSITORY \
             -e GITHUB_RUN_ID \
             -e GITHUB_EVENT_NAME \
+            -e RESULT_PATH=/app/output/result.json \
             odoo-change-watch:latest
+      - name: Copy result.json from container output
+        run: cp /app/output/result.json ./result.json
       - uses: actions/upload-artifact@v4.6.2
         with:
           name: analyse-result
