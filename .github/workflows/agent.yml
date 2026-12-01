@@ -39,6 +39,10 @@ jobs:
       - name: Run agent
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
           mkdir -p output
           docker run --rm \
@@ -50,6 +54,10 @@ jobs:
             -v ${{ github.workspace }}/output:/app/output \
             -e OPENROUTER_API_KEY \
             -e ANTHROPIC_MODEL \
+            -e GITHUB_TOKEN \
+            -e GITHUB_REPOSITORY \
+            -e GITHUB_RUN_ID \
+            -e GITHUB_EVENT_NAME \
             -e RESULT_PATH=/app/output/result.json \
             odoo-change-watch:latest
       - uses: actions/upload-artifact@v4.6.2
