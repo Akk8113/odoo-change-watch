@@ -38,14 +38,14 @@ jobs:
           load: true
       - name: Run agent
         run: |
-          mkdir -p output
+          docker volume create result-volume
           docker run --rm \
             --read-only \
             --cap-drop=ALL \
             --security-opt=no-new-privileges \
             --memory=512m \
             --cpus=1 \
-            -v ${{ github.workspace }}/output:/app/output \
+            -v result-volume:/app/output \
             -e "OPENROUTER_API_KEY=${{ secrets.OPENROUTER_API_KEY }}" \
             -e "ANTHROPIC_MODEL=baidu/ernie-5.5-flash-preview:free" \
             -e "GITHUB_TOKEN=${{ github.token }}" \
@@ -54,6 +54,8 @@ jobs:
             -e "GITHUB_EVENT_NAME=${{ github.event_name }}" \
             -e "RESULT_PATH=/app/output/result.json" \
             odoo-change-watch:latest
+          docker cp $(docker create --rm --volume result-volume:/app/output odoo-change-watch:latest true):/app/output/result.json ./result.json
+          docker volume rm result-volume
       - uses: actions/upload-artifact@v4.6.2
         with:
           name: analyse-result
