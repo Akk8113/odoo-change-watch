@@ -1,13 +1,13 @@
-# Odoo Change Review Agent (odoo-change-watch)
+# odoo-change-watch
 
-A small AI agent that runs on GitHub Actions, reviews public Odoo code changes for upgrade risk, and opens GitHub issues in the owner's repo for a human to check.
+A small AI agent that runs unattended on GitHub Actions, reviews public Odoo code changes for upgrade risk, and opens GitHub issues in the owner's repo for a human to check.
 
 ## What It Does
 
 - Runs on an hourly schedule (GitHub Actions cron)
 - Checks recent public changes to selected Odoo source directories
-- For each change, the LLM picks which files to review and writes a short upgrade-risk review
-- If the change is unclear/unsafe, it flags it for a human instead
+- For each change, an LLM picks which files to review and writes a short upgrade-risk review
+- If the change is unclear/unsafe, it flags it for the human instead
 - Creates a GitHub issue in the owner's repo for a person to check
 
 ## Design
@@ -30,7 +30,7 @@ Two GitHub Actions jobs:
 
 ## Status
 
-🚧 **Work in progress** — Q1 complete. Full implementation in progress.
+**Q1, Q2 complete.** Q3 in progress (Docker + workflow + publish job).
 
 ## Quick Start
 
