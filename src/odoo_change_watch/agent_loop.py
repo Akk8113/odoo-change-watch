@@ -346,7 +346,7 @@ def run_agent() -> dict[str, Any]:
     github_token = os.environ.get("GITHUB_TOKEN", "")
     gh_client = _GithubRequestsClient(github_token) if github_token else None
 
-    result_path = "result.json"
+    result_path = os.environ.get("RESULT_PATH", "result.json")
     changes: list[Change] = []
     processed: list[dict[str, Any]] = []
     errors = 0
@@ -477,12 +477,6 @@ if __name__ == "__main__":
     result_path = os.environ.get("RESULT_PATH", "result.json")
     try:
         result = run_agent()
-        import json
-        # run_agent returns {"result_path": ..., ...}; write result.json
-        rp = result.get("result_path") if isinstance(result, dict) else None
-        if rp and rp != result_path:
-            import shutil
-            shutil.copy(rp, result_path)
         sys.exit(0)
     except Exception as exc:
         print(f"FATAL: {exc}", file=sys.stderr)
