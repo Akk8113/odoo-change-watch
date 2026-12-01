@@ -34,13 +34,14 @@ jobs:
           load: true
       - name: Run agent
         run: |
+          mkdir -p output
           docker run --rm \
             --read-only \
             --cap-drop=ALL \
             --security-opt=no-new-privileges \
             --memory=512m \
             --cpus=1 \
-            --tmpfs /app/output:rw,size=50m \
+            -v ${{ github.workspace }}/output:/app/output \
             -e OPENROUTER_API_KEY \
             -e ANTHROPIC_MODEL \
             -e GITHUB_TOKEN \
@@ -49,12 +50,10 @@ jobs:
             -e GITHUB_EVENT_NAME \
             -e RESULT_PATH=/app/output/result.json \
             odoo-change-watch:latest
-      - name: Copy result.json from container output
-        run: cp /app/output/result.json ./result.json
       - uses: actions/upload-artifact@v4.6.2
         with:
           name: analyse-result
-          path: result.json
+          path: output/result.json
           retention-days: 7
 
   publish:
