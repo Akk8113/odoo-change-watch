@@ -1,4 +1,5 @@
-"odoo-change-watch
+#
+odoo-change-watch
 A small Python AI agent that reviews public Odoo 19 code changes for upgrade risk.
 It runs on a schedule in GitHub Actions and opens a GitHub issue in this repo for a person to check.
 
