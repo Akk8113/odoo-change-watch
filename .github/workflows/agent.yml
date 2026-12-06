@@ -29,6 +29,12 @@ jobs:
       - uses: actions/checkout@v4.2.2
         with:
           persist-credentials: false
+      - name: Check OPENROUTER_API_KEY is set
+        run: |
+          if [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "OPENROUTER_API_KEY secret is missing. Add it in repo Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
       - uses: docker/setup-buildx-action@v3.10.0
       - uses: docker/build-push-action@v5.3.0
         with:
