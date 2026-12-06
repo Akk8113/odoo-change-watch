@@ -282,28 +282,22 @@ def _run_agent_on_change(
 
         response = client.chat_with_tools(messages, tools)
 
-        # FIX-2 rule C: check for error / bad finish_reason
-        finish_reason = "stop"
+        # Accept both shapes: real ModelClient (top-level keys) and
+        # choices-style dicts (fake model / tests).
         if isinstance(response, dict):
-            finish_reason = response.get("finish_reason", "stop")
-            if response.get("error"):
-                return flag(f"Model response error: {response.get('error')}")
+            first = (response.get("choices") or [{}])[0] or {}
+            msg = first.get("message") or {}
+            finish_reason = (
+                response.get("finish_reason") or first.get("finish_reason") or "stop"
+            )
+            if response.get("error") or first.get("error"):
+                return flag("Model response error")
+            text = msg.get("content") or response.get("text") or ""
+            tool_calls_raw = msg.get("tool_calls") or response.get("tool_calls") or []
         else:
-            choice = getattr(response, "choices", [{}])[0]
-            finish_reason = getattr(choice, "finish_reason", "stop")
-        if finish_reason not in ("stop", "tool_calls", None):
+            return flag("Unexpected model response type")
+        if finish_reason not in ("stop", "tool_calls"):
             return flag(f"Model stopped with finish_reason={finish_reason}")
-
-        # Normalize response into a clean structure
-        if isinstance(response, dict):
-            msg = response.get("choices", [{}])[0].get("message", {})
-            text = msg.get("content") or response.get("text", "")
-            tool_calls_raw = msg.get("tool_calls") or []
-        else:
-            choice = getattr(response, "choices", [{}])[0]
-            msg = getattr(choice, "message", {}) or {}
-            text = msg.get("content") or ""
-            tool_calls_raw = msg.get("tool_calls") or []
 
         assistant_msg = {"role": "assistant", "content": text}
         if tool_calls_raw:

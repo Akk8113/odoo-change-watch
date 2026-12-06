@@ -306,11 +306,18 @@ def test_C_finish_reason_length_flags():
     bad = _resp_with_tool_calls([_tc("call_1", "get_change", {})], finish_reason="length")
 
     class CClient:
+        def __init__(self):
+            self.calls = 0
+
         def chat_with_tools(self, messages, tools, **kwargs):
+            self.calls += 1
             return bad
 
-    result = agent_loop._run_agent_on_change(CClient(), change)
+    cclient = CClient()
+    result = agent_loop._run_agent_on_change(cclient, change)
     assert result.get("flag_for_human") is not None
+    assert "finish_reason=length" in result["flag_for_human"]["reason"]
+    assert cclient.calls == 1
     print("PASS: test_C_finish_reason_length_flags")
 
 
@@ -334,3 +341,38 @@ def test_D_diff_unavailable_becomes_flag():
     result = agent_loop._run_agent_on_change(DiffClient(), change, diffs=diffs)
     assert result.get("flag_for_human") is not None, result
     print("PASS: test_D_diff_unavailable_becomes_flag")
+
+
+def test_A2_real_client_full_loop_gives_review():
+    """Tool calls from the REAL ModelClient must reach the loop and give a review."""
+    import os
+    os.environ["OPENROUTER_API_KEY"] = "sk-or-test-not-real"
+    os.environ["ANTHROPIC_MODEL"] = "baidu/ernie-5.5-flash-preview:free"
+    try:
+        client = agent_loop.ModelClient()
+        path = "addons/account/models/tax.py"
+        replies = [
+            SDKResponse(tool_calls=[SDKToolCall("c1", "get_change", "{}")], finish_reason="tool_calls"),
+            SDKResponse(tool_calls=[SDKToolCall("c2", "get_file_diff", json.dumps({"path": path}))], finish_reason="tool_calls"),
+            SDKResponse(tool_calls=[SDKToolCall("c3", "submit_review", json.dumps({"risk": "low", "summary": "s", "what_to_test": "t", "evidence_paths": [path]}))], finish_reason="tool_calls"),
+        ]
+
+        class FakeCompletions:
+            def create(self, **kwargs):
+                return replies.pop(0)
+
+        fake = type("FakeClientObj", (), {})()
+        fake.chat = type("H", (), {})()
+        fake.chat.completions = FakeCompletions()
+        client.client = fake
+        change = Change(sha="a" * 40, title="Fix tax rounding",
+                        message="Fix tax rounding", branch="19.0", files=[path],
+                        date="2026-12-01T10:00:00Z", repo="odoo/odoo")
+        result = agent_loop._run_agent_on_change(
+            client, change, {path: "@@ -1 +1 @@\n-a\n+b"})
+        assert result["review"] is not None, result
+        assert result["review"]["risk"] == "low"
+        assert replies == []
+    finally:
+        os.environ.pop("OPENROUTER_API_KEY", None)
+        os.environ.pop("ANTHROPIC_MODEL", None)
