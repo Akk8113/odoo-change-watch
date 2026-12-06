@@ -71,6 +71,10 @@ class ModelClient:
             self._is_fake = True
             self.reported_cost = 0.0
             return
+        self.model = os.environ.get("ANTHROPIC_MODEL", "FAKE/model:free")
+        if not self.model.endswith(":free"):
+            raise ValueError(f"Model '{self.model}' does not end with :free — refusing paid model")
+
         import openai
 
         self.client = openai.OpenAI(
@@ -78,9 +82,6 @@ class ModelClient:
             base_url="https://openrouter.ai/api/v1",
             max_retries=0,
         )
-        self.model = os.environ.get("ANTHROPIC_MODEL", "FAKE/model:free")
-        if not self.model.endswith(":free"):
-            raise ValueError(f"Model '{self.model}' does not end with :free — refusing paid model")
         self._is_fake = False
         self.reported_cost = 0.0
 
@@ -365,7 +366,9 @@ def run_agent() -> dict[str, Any]:
         print(f"Fetched {len(changes)} changes from {SOURCE_REPO}", file=sys.stderr)
     except Exception as exc:
         print(f"Error fetching changes: {exc}", file=sys.stderr)
-        return {"error": str(exc), "result_path": result_path, "changes": 0}
+        # Continue with no changes so the normal write path still
+        # produces result.json (downstream PUBLISH needs it).
+        changes = []
 
     for change in changes[:CHANGES_PER_RUN]:
         print(f"Processing change {change.sha[:8]} ({change.title[:60]}...)", file=sys.stderr)
@@ -404,18 +407,25 @@ def run_agent() -> dict[str, Any]:
             print(f"  -> ERROR: {exc}", file=sys.stderr)
 
     # Build output
+    # model id must be a JSON-serializable string (FakeModel has no model id)
+    model_obj = getattr(client, "model", None)
+    if isinstance(model_obj, str):
+        model_id = model_obj
+    else:
+        model_id = "FAKE/model:free"
+    source_sha = changes[0].sha if changes else "n/a"
     output = {
         "run_id": os.environ.get("GITHUB_RUN_ID", f"run-{datetime.utcnow().strftime('%Y%m%d-%H%M%S')}"),
         "trigger": os.environ.get("GITHUB_EVENT_NAME", "schedule"),
-        "source_commit": "",
-        "source_sha": changes[0].sha if changes else "",
+        "source_commit": source_sha,
+        "source_sha": source_sha,
         "generated_at": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
         "odoo_version": "19.0",
         "changes": processed,
         "model": {
-            "id": getattr(client, "model", FAKE_MODEL_ID),
+            "id": model_id,
             "requested": os.environ.get("ANTHROPIC_MODEL", FAKE_MODEL_ID),
-            "returned": getattr(client, "model", FAKE_MODEL_ID),
+            "returned": model_id,
             "cost": client.reported_cost,
         },
         "tool_usage": "openai SDK with OpenRouter",
