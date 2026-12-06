@@ -133,7 +133,7 @@ def publish_result_file(
             source_sha,
         )
 
-        body += f"\n\n<!--{AGENT_LABEL} SHA:{change.get('sha','')} -->"
+        body += f"\n\n<!-- {AGENT_LABEL} SHA:{change.get('sha','')} -->"
         payload = {
             "title": issue_title,
             "body": body,
