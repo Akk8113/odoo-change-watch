@@ -121,7 +121,7 @@ def validate_result_file(data: Any, expected_repo: str, expected_branch: str) ->
         files = _check_str_list(change.get("files", []), "files")
 
         # review or flag_for_human must be present
-        if "review" not in change and "flag_for_human" not in change:
+        if "review" not in change and "flag_for_human" not in change and not change.get("error"):
             raise ResultFormatError("Change must have either 'review' or 'flag_for_human'")
 
         review = None

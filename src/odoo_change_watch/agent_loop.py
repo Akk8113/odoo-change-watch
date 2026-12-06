@@ -65,7 +65,7 @@ class ModelClient:
     """
 
     def __init__(self) -> None:
-        api_key = os.environ.get("OPENROUTER_API_KEY", "")
+        api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
         if not api_key or api_key == "sk-or-xxx":
             self.model = FakeModel()
             self._is_fake = True
@@ -500,7 +500,7 @@ def run_agent() -> dict[str, Any]:
                 print("  -> ERROR: no result")
         except Exception as exc:
             errors += 1
-            processed.append({"sha": change.sha, "error": str(exc)})
+            processed.append({"sha": change.sha, "error": f"{type(exc).__name__}: {exc} | cause: {exc.__cause__!r}"[:400]})
             print(f"  -> ERROR: {exc}", file=sys.stderr)
 
     # Build output
