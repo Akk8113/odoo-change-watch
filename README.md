@@ -4,13 +4,13 @@
 
 Odoo Change Watch is a Python-based AI agent that monitors public code changes in the [Odoo 19 repository](https://github.com/odoo/odoo) and evaluates their potential impact on existing functionality and future upgrades.
 
-It runs automatically through GitHub Actions and creates GitHub Issues containing risk assessments, summaries, and recommended testing steps for human review.
+It is scheduled to run through GitHub Actions and creates GitHub Issues containing risk assessments, summaries, and recommended testing steps for human review.
 
 **The agent is strictly read-only.** It never modifies Odoo's source code, pushes commits, or makes changes to the upstream repository. It only reads publicly available commits and produces review reports in its own repository.
 
 **Status:** Working and actively being improved.
 
-Explore the actual results in [Issues](../../issues) and [GitHub Actions](../../actions).
+Explore the actual results in [Issues](https://github.com/Akk8113/odoo-change-watch/issues) and [GitHub Actions](https://github.com/Akk8113/odoo-change-watch/actions).
 
 ---
 
@@ -41,7 +41,6 @@ Each generated issue includes:
 - Commit reference and identification.
 - Risk classification.
 - Technical summary.
-- Potential impact.
 - Recommended testing scenarios.
 - A clear indication that the assessment is AI-generated and requires human verification.
 
@@ -62,7 +61,7 @@ The project uses a two-job GitHub Actions architecture to separate AI analysis f
        +---------------------------+
        |                           |
        | 1. Fetch public commits   |
-       | 2. Filter relevant changes|
+       | 2. Skip reviewed commits  |
        | 3. Run LLM analysis       |
        | 4. Select relevant diffs  |
        | 5. Generate JSON result   |
@@ -82,8 +81,7 @@ The project uses a two-job GitHub Actions architecture to separate AI analysis f
        | 1. Validate JSON output   |
        | 2. Verify result structure|
        | 3. Build issue content    |
-       | 4. Check duplicate markers|
-       | 5. Create GitHub Issues   |
+       | 4. Create GitHub Issues   |
        |                           |
        | GitHub: Issues Write      |
        | No OpenRouter API Key     |
@@ -111,6 +109,13 @@ This separation reduces the risk of an untrusted commit influencing privileged G
 ## AI Analysis and Tool Restrictions
 
 The LLM operates through OpenRouter using a restricted set of four predefined tools.
+
+| Tool | What it does |
+|---|---|
+| `get_change` | Returns the commit message and the list of changed files |
+| `get_file_diff(path)` | Returns one file's diff. The path must be part of the change. |
+| `submit_review(risk, summary, what_to_test, evidence_paths)` | Final review. Evidence must be files whose diffs were read. |
+| `flag_for_human(reason)` | Hands the change to a person instead |
 
 The agent follows a controlled analysis workflow:
 
@@ -149,7 +154,7 @@ The agent prevents duplicate reviews using the full commit SHA.
 
 Each generated issue contains a hidden marker identifying the reviewed commit.
 
-Before selecting new changes, the agent checks existing GitHub Issues and trusts markers only when they belong to issues created by `github-actions[bot]` with the `odoo-change-watch` label.
+Before reviewing changes, the analysis job checks existing GitHub Issues and trusts markers only when they belong to issues created by `github-actions[bot]` with the `odoo-change-watch` label.
 
 This prevents unrelated issues from incorrectly influencing duplicate detection.
 
@@ -159,7 +164,7 @@ This prevents unrelated issues from incorrectly influencing duplicate detection.
 
 **Last verified results: 6 December 2026**
 
-The agent successfully reviewed two real commits from the official Odoo 19 repository.
+The agent successfully reviewed two real commits from the official Odoo 19 repository in manually started GitHub Actions runs.
 
 | Metric | Result |
 |---|---|
@@ -238,7 +243,7 @@ There was also an issue with the OpenRouter API key containing a hidden line bre
 
 **Solution:**
 
-Both issues were corrected, and additional tests were added to cover the actual response format and API-key handling.
+Both issues were corrected. A test now checks the real client response format, and the API key is stripped of hidden whitespace.
 
 **Lesson:** Integrating an LLM requires testing the real client response structure, not just the expected model behavior.
 
@@ -263,6 +268,7 @@ The project is functional, but several areas still need improvement.
 - **AI accuracy:** AI-generated assessments may be incorrect or incomplete. Every issue requires human verification.
 - **Model availability:** Free OpenRouter models may change in quality, availability, or rate limits.
 - **Change selection:** Each execution currently selects the two oldest changes within a 14-day window and then skips previously reviewed commits. This can result in no new work until older changes leave the selection window.
+- **Scheduled runs:** GitHub may delay or skip scheduled runs. The reported results come from manually started runs.
 - **Retry handling:** API retry rules and failure recovery need further refinement.
 - **Request tracking:** Request counting and usage limits require tighter controls.
 - **Cost protection:** The cost-checking mechanism needs additional safeguards.
@@ -281,7 +287,7 @@ You can run the test suite locally without an OpenRouter API key.
 ### 1. Clone the Repository
 
 ```bash
-git clone <your-repository-url>
+git clone https://github.com/Akk8113/odoo-change-watch.git
 cd odoo-change-watch
 ```
 
@@ -335,7 +341,7 @@ If an execution is already running, cancel it separately.
 
 ## How It Was Built
 
-I designed, implemented, tested, and debugged this project independently, using AI coding tools as development assistance.
+I designed, implemented, tested, and debugged this project myself, with significant help from AI coding tools.
 
 The development process involved working with the Claude Code CLI integrated with OpenRouter-hosted models.
 
@@ -356,4 +362,3 @@ All source-code analysis is performed against publicly available Odoo commits. A
 ---
 
 **Built with Python, AI, Docker, and GitHub Actions.**
-
