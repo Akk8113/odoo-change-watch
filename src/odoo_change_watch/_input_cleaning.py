@@ -7,8 +7,6 @@ personal details where possible and marks truncated content clearly.
 from __future__ import annotations
 
 import re
-from typing import Any
-
 
 # Maximum diff size to send to the model
 MAX_DIFF_CHARS = 12_000
@@ -24,18 +22,18 @@ def clean_commit_message(message: str) -> str:
     lines = message.splitlines()
     cleaned: list[str] = []
     for line in lines:
-        l = line.lower().strip()
-        if l.startswith("signed-off-by:"):
+        low = line.lower().strip()
+        if low.startswith("signed-off-by:"):
             continue
-        if l.startswith("co-authored-by:"):
+        if low.startswith("co-authored-by:"):
             continue
-        if l.startswith("acked-by:"):
+        if low.startswith("acked-by:"):
             continue
-        if l.startswith("reviewed-by:"):
+        if low.startswith("reviewed-by:"):
             continue
-        if l.startswith("tested-by:"):
+        if low.startswith("tested-by:"):
             continue
-        if re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", l):
+        if re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", low.strip()):
             continue
         cleaned.append(line)
     return "\n".join(cleaned).strip()

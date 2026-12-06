@@ -18,30 +18,28 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from ._agent_tools import MAX_TOOL_ROUNDS, ToolError, execute_tool_call, get_agent_tools
 from ._config import (
-    AGENT_LABEL,
-    SOURCE_REPO,
     BRANCH,
-    PATHS,
-    DAYS_BACK,
     CHANGES_PER_RUN,
+    DAYS_BACK,
     FAKE_MODEL_ID,
-    OPENROUTER_DAILY_FREE_LIMIT,
-    OPENROUTER_REQUESTS_PER_MINUTE,
-    OPENROUTER_OUTPUT_TOKENS,
+    PATHS,
+    SOURCE_REPO,
+)
+from ._constants import (
     OPENROUTER_MAX_ATTEMPTS_PER_CHANGE,
-    OPENROUTER_MAX_ATTEMPTS_PER_RUN,
+    OPENROUTER_OUTPUT_TOKENS,
     OPENROUTER_TIME_LIMIT_PER_CHANGE,
 )
 from ._duplicate_check import check_existing_issues
 from ._fake_model import FakeModel
-from ._github_changes import fetch_changes, fetch_commit_files, Change
-from ._input_cleaning import clean_file_list, clean_diff
-from ._result_format import ALLOWED_RISKS, MAX_FILES_PER_CHANGE
+from ._github_changes import Change, fetch_changes, fetch_commit_files
+from ._input_cleaning import clean_file_list
+from ._result_format import AGENT_LABEL
 
 # ---- OpenRouter free models allowed for real runs ----
 ALLOWED_FREE_MODELS = [
@@ -97,7 +95,6 @@ class ModelClient:
         if self._is_fake:
             return self.model.chat_with_tools(messages, tools if tools else [])
 
-        import openai
 
         # Must retry 429/408/502/503/timeouts at most twice
         last_exc: Exception | None = None
@@ -362,7 +359,6 @@ def run_agent() -> dict[str, Any]:
     client = ModelClient()
 
     # Build a GitHub client
-    import requests
     github_token = os.environ.get("GITHUB_TOKEN", "")
     gh_client = _GithubRequestsClient(github_token) if github_token else None
 
@@ -438,7 +434,7 @@ def run_agent() -> dict[str, Any]:
             else:
                 errors += 1
                 processed.append({"sha": result["sha"], "error": "no result"})
-                print(f"  -> ERROR: no result")
+                print("  -> ERROR: no result")
         except Exception as exc:
             errors += 1
             processed.append({"sha": change.sha, "error": str(exc)})

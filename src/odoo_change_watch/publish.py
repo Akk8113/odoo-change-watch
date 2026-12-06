@@ -17,7 +17,7 @@ from typing import Any
 
 import requests
 
-from ._config import SOURCE_REPO, BRANCH
+from ._config import BRANCH, SOURCE_REPO
 from ._result_format import (
     AGENT_LABEL,
     DISCLAIMER,

@@ -7,9 +7,9 @@ Does NOT write to any repo — read-only.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
-import re
 
 
 @dataclass(frozen=True)
@@ -55,10 +55,10 @@ def clean_message(message: str) -> str:
     lines = message.splitlines()
     cleaned: list[str] = []
     for line in lines:
-        l = line.lower()
-        if l.startswith("signed-off-by:") or l.startswith("co-authored-by:"):
+        low = line.lower()
+        if low.startswith("signed-off-by:") or low.startswith("co-authored-by:"):
             continue
-        if re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", l.strip()):
+        if re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", low.strip()):
             continue
         cleaned.append(line)
     return "\n".join(cleaned).strip()

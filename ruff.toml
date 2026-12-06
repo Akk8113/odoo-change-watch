@@ -1,0 +1,13 @@
+# Ruff configuration for this project.
+# Only a conservative set of rules is enforced; the code is not yet
+# fully clean under the full ruff rule set.
+line-length = 120
+
+[lint]
+select = ["E", "F", "W", "I"]
+ignore = [
+    "E501",  # line too long: handled separately if needed
+]
+
+[lint.isort]
+known-first-party = ["odoo_change_watch"]

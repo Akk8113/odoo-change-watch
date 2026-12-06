@@ -16,12 +16,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ._input_cleaning import clean_diff, clean_file_list, clean_commit_message
+from ._input_cleaning import clean_commit_message, clean_diff, clean_file_list
 from ._result_format import (
     ALLOWED_RISKS,
     MAX_FILES_PER_CHANGE,
-    MAX_WHAT_TO_TEST_LEN,
     MAX_SUMMARY_LEN,
+    MAX_WHAT_TO_TEST_LEN,
 )
 
 MAX_TOOL_ROUNDS = 5
