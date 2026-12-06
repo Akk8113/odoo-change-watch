@@ -214,3 +214,123 @@ def test_agent_loop_handles_real_format_tool_calls():
     print("PASS: test_agent_loop_handles_real_format_tool_calls")
 
 
+
+
+class SDKResponse:
+    def __init__(self, model="baidu/ernie-5.5-flash-preview:free", tool_calls=None,
+                 finish_reason="stop", content=""):
+        self.model = model
+        self.choices = [type("C", (), {})()]
+        self.choices[0].message = type("M", (), {})()
+        self.choices[0].message.tool_calls = tool_calls or []
+        self.choices[0].message.content = content
+        self.choices[0].finish_reason = finish_reason
+        self.usage = type("U", (), {})()
+        self.usage.total_cost = 0.0
+        self.id = "chatcmpl-test"
+
+
+class SDKToolCall:
+    def __init__(self, id, name, arguments):
+        self.id = id
+        self.function = type("F", (), {})()
+        self.function.name = name
+        self.function.arguments = arguments
+
+
+def test_A_real_model_tool_calls_not_ignored():
+    """A: real ModelClient must return tool calls in the shape the loop reads."""
+    import os
+    os.environ["OPENROUTER_API_KEY"] = "sk-or-test123"
+    os.environ["ANTHROPIC_MODEL"] = "baidu/ernie-5.5-flash-preview:free"
+    try:
+        client = agent_loop.ModelClient()
+        # replace client with fake
+        class FakeCompletions:
+            def create(self, **kwargs):
+                return SDKResponse(tool_calls=[SDKToolCall("call_1", "get_change", "{}")])
+        class FakeClientObj:
+            def __init__(self):
+                self.chat = type("H", (), {})()
+                self.chat.completions = FakeCompletions()
+        client.client = FakeClientObj()
+        resp = client.chat_with_tools([{"role": "user", "content": "x"}])
+        # resp must have tool_calls in the shape the loop reads
+        tc = resp["tool_calls"][0]
+        assert tc["id"] == "call_1"
+        assert tc["function"]["name"] == "get_change"
+        assert tc["function"]["arguments"] == "{}"
+    finally:
+        os.environ.pop("OPENROUTER_API_KEY", None)
+        os.environ.pop("ANTHROPIC_MODEL", None)
+    print("PASS: test_A_real_model_tool_calls_not_ignored")
+
+
+def _resp_with_tool_calls(tool_calls, finish_reason="tool_calls"):
+    return {
+        "id": "c", "model": "m:free",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "", "tool_calls": tool_calls}, "finish_reason": finish_reason}],
+        "usage": {"total_cost": 0.0},
+    }
+
+
+def _tc(id, name, args):
+    return {"id": id, "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+def test_B_no_tool_calls_sends_one_reminder_then_flags():
+    """B: two consecutive no-tool-call replies -> flag_for_human."""
+    change = Change(sha="abc123def456", title="T", message="m", branch="19.0",
+                     files=["addons/account/models/tax.py"],
+                     date="2024-01-15T10:30:00Z", repo="odoo/odoo")
+
+    class NoToolClient:
+        def __init__(self):
+            self.n = 0
+        def chat_with_tools(self, messages, tools, **kwargs):
+            self.n += 1
+            return _resp_with_tool_calls([])  # no tool calls
+
+    result = agent_loop._run_agent_on_change(NoToolClient(), change)
+    assert result.get("flag_for_human") is not None, result
+    print("PASS: test_B_no_tool_calls_sends_one_reminder_then_flags")
+
+
+def test_C_finish_reason_length_flags():
+    """C: finish_reason=length -> flag_for_human, tool calls not run."""
+    change = Change(sha="abc123def456", title="T", message="m", branch="19.0",
+                     files=["addons/account/models/tax.py"],
+                     date="2024-01-15T10:30:00Z", repo="odoo/odoo")
+
+    bad = _resp_with_tool_calls([_tc("call_1", "get_change", {})], finish_reason="length")
+
+    class CClient:
+        def chat_with_tools(self, messages, tools, **kwargs):
+            return bad
+
+    result = agent_loop._run_agent_on_change(CClient(), change)
+    assert result.get("flag_for_human") is not None
+    print("PASS: test_C_finish_reason_length_flags")
+
+
+def test_D_diff_unavailable_becomes_flag():
+    """D: submit_review citing a file whose diff is '(diff unavailable)' -> flag_for_human."""
+    change = Change(sha="abc123def456", title="T", message="m", branch="19.0",
+                     files=["addons/account/models/tax.py"],
+                     date="2024-01-15T10:30:00Z", repo="odoo/odoo")
+
+    responses = [
+        _resp_with_tool_calls([_tc("call_1", "get_file_diff", {"path": "addons/account/models/tax.py"})]),
+        _resp_with_tool_calls([_tc("call_2", "submit_review", {"risk": "low", "summary": "s", "what_to_test": "t", "evidence_paths": ["addons/account/models/tax.py"]})]),
+    ]
+
+    class DiffClient:
+        def chat_with_tools(self, messages, tools, **kwargs):
+            return responses.pop(0)
+
+    # diffs: file exists but diff is unavailable string
+    diffs = {"addons/account/models/tax.py": "(diff unavailable)"}
+    result = agent_loop._run_agent_on_change(DiffClient(), change, diffs=diffs)
+    assert result.get("flag_for_human") is not None, result
+    print("PASS: test_D_diff_unavailable_becomes_flag")

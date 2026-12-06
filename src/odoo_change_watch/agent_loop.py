@@ -247,7 +247,14 @@ def _run_agent_on_change(
 ) -> dict[str, Any]:
     """Run the agent loop on a single change.
 
-    Returns a dict with "review" or "flag_for_human" plus metadata.
+    Rules implemented here (FIX-2 items B, C, D):
+    - B: if a response has no tool calls, send ONE reminder; if the
+      next reply also has none, flag for human.
+    - C: if finish_reason is "length" or "content_filter", or the
+      response has an "error", don't use its tool calls; flag for
+      human.
+    - D: if any diff the model read is "(diff unavailable)" or was
+      truncated, turn submit_review into flag_for_human.
     """
     tools = get_agent_tools()
     messages = _build_messages(change)
@@ -260,16 +267,43 @@ def _run_agent_on_change(
 
     final_action: dict[str, Any] | None = None
     tool_rounds = 0
+    reminder_sent = False
+
+    def flag(reason: str) -> dict[str, Any]:
+        return {
+            "sha": change.sha,
+            "review": None,
+            "flag_for_human": {"reason": reason},
+            "tool_rounds": tool_rounds,
+        }
 
     while final_action is None and tool_rounds < MAX_TOOL_ROUNDS:
         tool_rounds += 1
 
         response = client.chat_with_tools(messages, tools)
 
+        # FIX-2 rule C: check for error / bad finish_reason
+        finish_reason = "stop"
+        if isinstance(response, dict):
+            finish_reason = response.get("finish_reason", "stop")
+            if response.get("error"):
+                return flag(f"Model response error: {response.get('error')}")
+        else:
+            choice = getattr(response, "choices", [{}])[0]
+            finish_reason = getattr(choice, "finish_reason", "stop")
+        if finish_reason not in ("stop", "tool_calls", None):
+            return flag(f"Model stopped with finish_reason={finish_reason}")
+
         # Normalize response into a clean structure
-        msg = response.get("choices", [{}])[0].get("message", {})
-        text = msg.get("content") or response.get("text", "")
-        tool_calls_raw = msg.get("tool_calls") or []
+        if isinstance(response, dict):
+            msg = response.get("choices", [{}])[0].get("message", {})
+            text = msg.get("content") or response.get("text", "")
+            tool_calls_raw = msg.get("tool_calls") or []
+        else:
+            choice = getattr(response, "choices", [{}])[0]
+            msg = getattr(choice, "message", {}) or {}
+            text = msg.get("content") or ""
+            tool_calls_raw = msg.get("tool_calls") or []
 
         assistant_msg = {"role": "assistant", "content": text}
         if tool_calls_raw:
@@ -280,7 +314,6 @@ def _run_agent_on_change(
                     name = tc["function"].get("name")
                     args_raw = tc["function"].get("arguments", {})
                     if isinstance(args_raw, dict):
-                        # already parsed
                         args_str = json.dumps(args_raw)
                     else:
                         args_str = args_raw if isinstance(args_raw, str) else "{}"
@@ -303,18 +336,22 @@ def _run_agent_on_change(
             assistant_msg["tool_calls"] = normalized_tool_calls
         messages.append(assistant_msg)
 
-        # If no tool calls, the model didn't act — one reminder then fail
+        # FIX-2 rule B: no tool calls -> one reminder; if the next
+        # reply also has none, flag for human.
         if not assistant_msg.get("tool_calls"):
-            messages.append({
-                "role": "user",
-                "content": "You must use a tool. Call get_change() to begin.",
-            })
-            continue
+            if not reminder_sent:
+                reminder_sent = True
+                messages.append({
+                    "role": "user",
+                    "content": "You must use a tool. Call get_change() to begin.",
+                })
+                continue
+            else:
+                return flag("Model did not call any tool (no progress after reminder)")
 
         # Execute each tool call
         all_results: list[dict[str, Any]] = []
         for tc in assistant_msg.get("tool_calls", []):
-            # Normalize tool call format: handle both flat and OpenAI nested format
             if "function" in tc and isinstance(tc["function"], dict):
                 name = tc["function"].get("name")
                 args = tc["function"].get("arguments", {})
@@ -345,24 +382,23 @@ def _run_agent_on_change(
             })
 
         if final_action:
-            # FIX-2 rule 7: if the review's evidence_paths include a
-            # file that was never read via get_file_diff, the evidence
-            # is incomplete -> flag for human instead.
+            # FIX-2 rule D: if any diff the model read is
+            # "(diff unavailable)" or truncated, turn the
+            # submit_review into flag_for_human.
             review = final_action.get("review")
             if review is not None and review.get("evidence_paths"):
-                read = ctx.get("read_files") or set()
-                incomplete = [ep for ep in review.get("evidence_paths", []) if ep not in read]
-                if incomplete:
+                bad = [
+                    ep for ep in review["evidence_paths"]
+                    if ctx.get("diffs", {}).get(ep) in ("(diff unavailable)", None)
+                    or (ctx.get("diffs", {}).get(ep) or "").startswith("[DIFF TRUNCATED")
+                    or (ctx.get("diffs", {}).get(ep) or "") == "(empty diff)"
+                ]
+                if bad:
                     reason = (
-                        "Review submitted with evidence for files that were not read "
-                        f"via get_file_diff: {', '.join(sorted(incomplete))}"
+                        "Review submitted with evidence for files whose diff is "
+                        f"unavailable or truncated: {', '.join(sorted(bad))}"
                     )
-                    return {
-                        "sha": change.sha,
-                        "review": None,
-                        "flag_for_human": {"reason": reason},
-                        "tool_rounds": tool_rounds,
-                    }
+                    return flag(reason)
             return {
                 "sha": change.sha,
                 "review": review,
