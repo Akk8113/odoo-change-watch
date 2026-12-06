@@ -91,21 +91,19 @@ def test_clean_file_list():
     print("OK: test_clean_file_list passed")
 
 
-def test_github_changes_parsing():
-    """Test parsing of GitHub commits API responses."""
-    # Fake GitHub API response
+def test_github_changes_parsing_real_shape():
+    """Test parsing with the REAL GitHub list-commits shape.
+
+    commit.tree only has sha/url; files must come from the
+    commit detail response (fetched separately).
+    """
     fake_response = [
         {
             "sha": "abc123def456",
             "commit": {
-                "message": "Fix tax calculation\n\nSigned-off-by: Dev <dev@test.com>",
+                "message": "Fix tax calculation",
                 "author": {"date": "2024-01-15T10:30:00Z"},
-                "tree": {
-                    "tree": [
-                        {"type": "blob", "path": "addons/account/models/tax.py"},
-                        {"type": "blob", "path": "addons/account/tests/test_tax.py"},
-                    ]
-                },
+                "tree": {"sha": "t1", "url": "https://api.github.com/repos/odoo/odoo/git/trees/t1"},
             },
         },
         {
@@ -113,35 +111,17 @@ def test_github_changes_parsing():
             "commit": {
                 "message": "Merge branch '19.0' into feature",
                 "author": {"date": "2024-01-14T10:30:00Z"},
-                "tree": {
-                    "tree": [
-                        {"type": "blob", "path": "addons/sale/models/sale_order.py"},
-                    ]
-                },
-            },
-        },
-        {
-            "sha": "ghi789jkl012",
-            "commit": {
-                "message": "Update French translations",
-                "author": {"date": "2024-01-13T10:30:00Z"},
-                "tree": {
-                    "tree": [
-                        {"type": "blob", "path": "addons/account/locale/fr.po"},
-                    ]
-                },
+                "tree": {"sha": "t2", "url": "https://api.github.com/repos/odoo/odoo/git/trees/t2"},
             },
         },
     ]
-
     changes = _github_changes.parse_changes(fake_response, "19.0", "odoo/odoo")
-
-    # Should skip merge commit and translation-only
-    assert len(changes) == 1
-    assert changes[0].sha == "abc123def456"
-    assert "Fix tax calculation" in changes[0].message
-    assert "addons/account/models/tax.py" in changes[0].files
-    print("OK: test_github_changes_parsing passed")
+    shas = [c.sha for c in changes]
+    assert "def456ghi789" not in shas  # merge skipped
+    assert "abc123def456" in shas
+    # files unknown from list response
+    assert changes[0].files == []
+    print("OK: test_github_changes_parsing_real_shape passed")
 
 
 def test_duplicate_check_marker():
@@ -312,3 +292,125 @@ def run_all_tests():
 
 if __name__ == "__main__":
     run_all_tests()
+
+class FakeGHClient:
+    """Fake GitHub client serving list responses and commit details."""
+
+    def __init__(self, list_data, detail_data):
+        self.list_data = list_data
+        self.detail_data = detail_data
+        self.detail_calls = []
+
+    def get(self, url, params=None):
+        if params and "path" in params:
+            # First page returns data, subsequent pages return empty
+            return self.list_data if params.get("page") in (None, "1") else []
+        if "/commits/" in url:
+            self.detail_calls.append(url)
+            return self.detail_data
+        return None
+
+
+def test_fetch_changes_real_shape_with_details():
+    """List response (real shape) + commit detail (files/patches) -> Change with files."""
+    list_data = [
+        {
+            "sha": "aaa111aaa111",
+            "commit": {
+                "message": "Change one",
+                "author": {"date": "2026-12-01T10:00:00Z"},
+                "tree": {"sha": "t", "url": "u"},
+            },
+        },
+        {
+            "sha": "bbb222bbb222",
+            "commit": {
+                "message": "Change two",
+                "author": {"date": "2026-12-02T10:00:00Z"},
+                "tree": {"sha": "t", "url": "u"},
+            },
+        },
+    ]
+    detail_data = {
+        "sha": "aaa111aaa111",
+        "files": [
+            {"filename": "addons/account/models/tax.py", "patch": "@@ -1 +1 @@\n-a\n+b"},
+            {"filename": "addons/account/tests/test_tax.py"},
+        ],
+    }
+    client = FakeGHClient(list_data, detail_data)
+    changes = _github_changes.fetch_changes(
+        client=client,
+        repo="odoo/odoo",
+        branch="19.0",
+        paths=["addons/account"],
+        days_back=14,
+        per_path_limit=2,
+    )
+    # Only 2 changes allowed (CHANGES_PER_RUN), detail called for each
+    assert len(changes) == 2
+    assert changes[0].files == ["addons/account/models/tax.py", "addons/account/tests/test_tax.py"]
+    print("OK: test_fetch_changes_real_shape_with_details passed")
+
+
+def test_fetch_changes_skips_translation_only_in_detail():
+    """A commit whose detail files are all .po/.pot is skipped."""
+    list_data = [
+        {
+            "sha": "ccc333ccc333",
+            "commit": {
+                "message": "Update French translations",
+                "author": {"date": "2026-12-01T10:00:00Z"},
+                "tree": {"sha": "t", "url": "u"},
+            },
+        },
+    ]
+    detail_data = {
+        "sha": "ccc333ccc333",
+        "files": [{"filename": "addons/account/locale/fr.po", "patch": "x"}],
+    }
+    client = FakeGHClient(list_data, detail_data)
+    changes = _github_changes.fetch_changes(
+        client=client,
+        repo="odoo/odoo",
+        branch="19.0",
+        paths=["addons/account"],
+        days_back=14,
+        per_path_limit=2,
+    )
+    assert len(changes) == 0
+    print("OK: test_fetch_changes_skips_translation_only_in_detail passed")
+
+
+def test_fetch_changes_failed_detail_raises():
+    """A failed GitHub request during detail fetch raises."""
+    list_data = [
+        {
+            "sha": "ddd444ddd444",
+            "commit": {
+                "message": "Change d",
+                "author": {"date": "2026-12-01T10:00:00Z"},
+                "tree": {"sha": "t", "url": "u"},
+            },
+        },
+    ]
+
+    class FailingClient:
+        def get(self, url, params=None):
+            if params and "path" in params:
+                return list_data
+            raise RuntimeError("network down")
+
+    try:
+        _github_changes.fetch_changes(
+            client=FailingClient(),
+            repo="odoo/odoo",
+            branch="19.0",
+            paths=["addons/account"],
+            days_back=14,
+            per_path_limit=2,
+        )
+        raise AssertionError("expected RuntimeError")
+    except RuntimeError:
+        pass
+    print("OK: test_fetch_changes_failed_detail_raises passed")

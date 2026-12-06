@@ -8,8 +8,10 @@ Does NOT write to any repo — read-only.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
+
+from ._config import CHANGES_PER_RUN
 
 
 @dataclass(frozen=True)
@@ -86,17 +88,10 @@ def parse_changes(data: list[dict[str, Any]], branch: str, repo: str) -> list[Ch
             continue
         seen_shas.add(sha)
 
-        tree = commit.get("tree", {}) if isinstance(commit, dict) else {}
+        # In the real list-commits response, commit.tree only has
+        # "sha" and "url" — the file list is NOT available here.
+        # Files are fetched later via the commit detail endpoint.
         files: list[str] = []
-        if isinstance(tree, dict):
-            tree_items = tree.get("tree") or []
-            if isinstance(tree_items, list):
-                for f in tree_items:
-                    if isinstance(f, dict) and f.get("type") == "blob":
-                        files.append(str(f.get("path", "")))
-
-        if _is_translation_only(files):
-            continue
 
         author = commit.get("author", {}) if isinstance(commit, dict) else {}
         date = author.get("date", "") if isinstance(author, dict) else ""
@@ -148,6 +143,33 @@ def fetch_commit_files(client: Any, repo: str, sha: str) -> dict[str, str] | Non
     return patches
 
 
+def fetch_commit_detail(client: Any, repo: str, sha: str) -> dict[str, Any] | None:
+    """Fetch full commit detail (files list + patches) for one SHA.
+
+    Returns {"files": [path,...], "patches": {path: patch_text}}.
+    Returns None if the request fails or response is unusable.
+    """
+    url = f"/repos/{repo}/commits/{sha}"
+    try:
+        data = client.get(url, params=None)
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    files: list[str] = []
+    patches: dict[str, str] = {}
+    for f in data.get("files") or []:
+        if not isinstance(f, dict):
+            continue
+        path = f.get("filename")
+        if not isinstance(path, str) or not path:
+            continue
+        files.append(path)
+        if f.get("patch") is not None:
+            patches[path] = str(f["patch"])
+    return {"files": files, "patches": patches}
+
+
 def fetch_changes(
     client: Any,
     repo: str,
@@ -194,7 +216,26 @@ def fetch_changes(
             unique.append(c)
 
     unique.sort(key=lambda c: c.date)
-    return unique
+
+    # Fetch details (files + patches) for the oldest changes, up to
+    # CHANGES_PER_RUN, with a hard cap of 20 detail requests per run.
+    result: list[Change] = []
+    detail_calls = 0
+    max_detail = 20
+    for c in unique:
+        if len(result) >= CHANGES_PER_RUN or detail_calls >= max_detail:
+            break
+        detail = fetch_commit_detail(client, repo, c.sha)
+        if detail is None:
+            # GitHub request failed — raise per FIX-1 rule 5
+            raise RuntimeError(f"Failed to fetch commit detail for {c.sha}")
+        detail_calls += 1
+        files = detail["files"]
+        # Skip translation-only commits based on the real file list
+        if _is_translation_only(files):
+            continue
+        result.append(replace(c, files=files))
+    return result
 
 
 def per_page_limit(params: dict[str, str]) -> int:
