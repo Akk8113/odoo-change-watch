@@ -64,7 +64,7 @@ jobs:
           docker run --rm \
             -v result-volume:/app/output \
             alpine:latest \
-            cp /app/output/result.json /dev/stdout > output/result.json
+            sh -c 'test -f /app/output/result.json || { echo "result.json missing from volume"; exit 1; }; cp /app/output/result.json /dev/stdout' > output/result.json
           docker volume rm result-volume
       - uses: actions/upload-artifact@v4.6.2
         with:
