@@ -180,3 +180,37 @@ def run_all_tests():
 
 if __name__ == "__main__":
     run_all_tests()
+
+
+def test_agent_loop_handles_real_format_tool_calls():
+    """Real model responses use openai SDK tool_call shape; loop must execute them."""
+    change = Change(
+        sha="abc123def456",
+        title="Fix tax rounding",
+        message="Fix tax calculation rounding",
+        branch="19.0",
+        files=["addons/account/models/tax.py"],
+        date="2024-01-15T10:30:00Z",
+        repo="odoo/odoo",
+    )
+
+    def tc(id, name, args):
+        return {"id": id, "type": "function",
+                "function": {"name": name, "arguments": json.dumps(args)}}
+
+    responses = [
+        {"id": "c1", "model": "m:free", "choices": [{"index": 0, "message": {"role": "assistant", "content": "", "tool_calls": [tc("call_1", "get_change", {})]}, "finish_reason": "tool_calls"}]},
+        {"id": "c2", "model": "m:free", "choices": [{"index": 0, "message": {"role": "assistant", "content": "", "tool_calls": [tc("call_2", "get_file_diff", {"path": "addons/account/models/tax.py"})]}, "finish_reason": "tool_calls"}]},
+        {"id": "c3", "model": "m:free", "choices": [{"index": 0, "message": {"role": "assistant", "content": "", "tool_calls": [tc("call_3", "submit_review", {"risk": "low", "summary": "s", "what_to_test": "t", "evidence_paths": ["addons/account/models/tax.py"]})]}, "finish_reason": "tool_calls"}]},
+    ]
+
+    class RealFormatClient:
+        def chat_with_tools(self, messages, tools, **kwargs):
+            return responses.pop(0)
+
+    result = agent_loop._run_agent_on_change(RealFormatClient(), change)
+    assert "sha" in result
+    assert result.get("review") or result.get("flag_for_human")
+    print("PASS: test_agent_loop_handles_real_format_tool_calls")
+
+

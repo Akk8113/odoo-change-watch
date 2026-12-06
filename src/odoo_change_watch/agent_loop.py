@@ -163,14 +163,13 @@ class ModelClient:
         }
         if msg.tool_calls:
             for tc in msg.tool_calls:
-                try:
-                    args = json.loads(tc.function.arguments) if tc.function.arguments else {}
-                except json.JSONDecodeError:
-                    args = {}
                 result["tool_calls"].append({
                     "id": tc.id,
-                    "name": tc.function.name,
-                    "arguments": args,
+                    "type": "function",
+                    "function": {
+                        "name": tc.function.name,
+                        "arguments": tc.function.arguments or "{}",
+                    },
                 })
         return result
 
@@ -277,15 +276,29 @@ def _run_agent_on_change(
             normalized_tool_calls = []
             for tc in tool_calls_raw:
                 if "function" in tc and isinstance(tc["function"], dict):
+                    tc_id = tc.get("id", f"call_{tool_rounds}")
                     name = tc["function"].get("name")
-                    args = tc["function"].get("arguments", {})
+                    args_raw = tc["function"].get("arguments", {})
+                    if isinstance(args_raw, dict):
+                        # already parsed
+                        args_str = json.dumps(args_raw)
+                    else:
+                        args_str = args_raw if isinstance(args_raw, str) else "{}"
                 else:
+                    tc_id = tc.get("id", f"call_{tool_rounds}")
                     name = tc.get("name")
                     args = tc.get("arguments", {})
+                    if isinstance(args, dict):
+                        args_str = json.dumps(args)
+                    else:
+                        args_str = args if isinstance(args, str) else "{}"
                 normalized_tool_calls.append({
-                    "id": tc.get("id", f"call_{tool_rounds}"),
-                    "name": name,
-                    "arguments": args,
+                    "id": tc_id,
+                    "type": "function",
+                    "function": {
+                        "name": name,
+                        "arguments": args_str,
+                    },
                 })
             assistant_msg["tool_calls"] = normalized_tool_calls
         messages.append(assistant_msg)
@@ -332,9 +345,27 @@ def _run_agent_on_change(
             })
 
         if final_action:
+            # FIX-2 rule 7: if the review's evidence_paths include a
+            # file that was never read via get_file_diff, the evidence
+            # is incomplete -> flag for human instead.
+            review = final_action.get("review")
+            if review is not None and review.get("evidence_paths"):
+                read = ctx.get("read_files") or set()
+                incomplete = [ep for ep in review.get("evidence_paths", []) if ep not in read]
+                if incomplete:
+                    reason = (
+                        "Review submitted with evidence for files that were not read "
+                        f"via get_file_diff: {', '.join(sorted(incomplete))}"
+                    )
+                    return {
+                        "sha": change.sha,
+                        "review": None,
+                        "flag_for_human": {"reason": reason},
+                        "tool_rounds": tool_rounds,
+                    }
             return {
                 "sha": change.sha,
-                "review": final_action.get("review"),
+                "review": review,
                 "flag_for_human": final_action.get("flag_for_human"),
                 "tool_rounds": tool_rounds,
             }
