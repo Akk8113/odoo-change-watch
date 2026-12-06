@@ -56,7 +56,7 @@ def _build_issue_body(
             f"## AI Upgrade-Risk Review — {risk_emoji} {risk.upper()} risk\n\n"
             f"**SHA:** {change.get('sha', '')}\n"
             f"**Source:** {source_repo}\n"
-            f"**Commit:** https://github.com/{source_repo}/commit/{source_sha}\n\n"
+            f"**Commit:** https://github.com/{source_repo}/commit/{change.get('sha','')}\n\n"
             f"**Summary:** {review.get('summary', '')}\n\n"
             f"**What to test:** {review.get('what_to_test', '')}\n\n"
             f"**Evidence files:**\n"
@@ -77,7 +77,7 @@ def _build_issue_body(
             "## Change Flagged for Human Review\n\n"
             f"**SHA:** {change.get('sha', '')}\n"
             f"**Source:** {source_repo}\n"
-            f"**Commit:** https://github.com/{source_repo}/commit/{source_sha}\n\n"
+            f"**Commit:** https://github.com/{source_repo}/commit/{change.get('sha','')}\n\n"
             f"**Flag reason:** {reason}\n\n"
             f"{DISCLAIMER}\n\n"
             "---\n"
@@ -133,6 +133,7 @@ def publish_result_file(
             source_sha,
         )
 
+        body += f"\n\n<!--{AGENT_LABEL} SHA:{change.get('sha','')} -->"
         payload = {
             "title": issue_title,
             "body": body,

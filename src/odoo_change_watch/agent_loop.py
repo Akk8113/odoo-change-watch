@@ -140,8 +140,8 @@ class ModelClient:
         """Validate model response for safety. Raises if unsafe."""
         # Check model id ends with :free
         model_id = getattr(response, "model", "") or str(getattr(response, "id", ""))
-        if not model_id.endswith(":free"):
-            raise ValueError(f"Unexpected model '{model_id}' does not end with :free")
+        if model_id not in (self.model, self.model.removesuffix(":free")):
+            raise ValueError(f"Unexpected model '{model_id}' (requested '{self.model}')")
 
         # Check reported cost — must be $0
         usage = getattr(response, "usage", None)
@@ -481,6 +481,7 @@ def run_agent() -> dict[str, Any]:
                 result["review"]["evidence_paths"] = result["review"].get("evidence_paths", [])
                 processed.append({
                     "sha": result["sha"],
+                    "title":change.title,
                     "review": result["review"],
                 })
                 reviewed += 1
@@ -488,6 +489,7 @@ def run_agent() -> dict[str, Any]:
             elif result.get("flag_for_human"):
                 processed.append({
                     "sha": result["sha"],
+                    "title":change.title,
                     "flag_for_human": result["flag_for_human"],
                 })
                 flagged += 1
