@@ -23,6 +23,7 @@ from typing import Any
 
 from ._agent_tools import MAX_TOOL_ROUNDS, ToolError, execute_tool_call, get_agent_tools
 from ._config import (
+    AGENT_LABEL,
     SOURCE_REPO,
     BRANCH,
     PATHS,
@@ -36,8 +37,9 @@ from ._config import (
     OPENROUTER_MAX_ATTEMPTS_PER_RUN,
     OPENROUTER_TIME_LIMIT_PER_CHANGE,
 )
+from ._duplicate_check import check_existing_issues
 from ._fake_model import FakeModel
-from ._github_changes import fetch_changes, Change
+from ._github_changes import fetch_changes, fetch_commit_files, Change
 from ._input_cleaning import clean_file_list, clean_diff
 from ._result_format import ALLOWED_RISKS, MAX_FILES_PER_CHANGE
 
@@ -226,9 +228,26 @@ Start by calling get_change()."""
     ]
 
 
+def _fetch_change_diffs(client: Any, change: Change) -> dict[str, str]:
+    """Fetch real per-file patches for a change via the GitHub commits API.
+
+    Returns dict path -> patch text. Files without a patch are omitted.
+    """
+    if client is None:
+        return {}
+    try:
+        patches = fetch_commit_files(client, SOURCE_REPO, change.sha)
+    except Exception:
+        return {}
+    if not isinstance(patches, dict):
+        return {}
+    return patches
+
+
 def _run_agent_on_change(
     client: ModelClient,
     change: Change,
+    diffs: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run the agent loop on a single change.
 
@@ -239,7 +258,7 @@ def _run_agent_on_change(
     ctx: dict[str, Any] = {
         "files": clean_file_list(change.files),
         "message": change.message,
-        "diffs": {},
+        "diffs": dict(diffs or {}),
         "read_files": set(),
     }
 
@@ -370,12 +389,31 @@ def run_agent() -> dict[str, Any]:
         # produces result.json (downstream PUBLISH needs it).
         changes = []
 
+    # Filter out changes already processed (issue markers exist in the repo)
+    if gh_client is not None:
+        try:
+            repo_full = os.environ.get("GITHUB_REPOSITORY", SOURCE_REPO)
+            processed_shas = check_existing_issues(
+                client=gh_client,
+                repo=repo_full,
+                agent_label=AGENT_LABEL,
+                bot_login="github-actions[bot]",
+                owner_login=repo_full.split("/")[0] if "/" in repo_full else "",
+            )
+            if processed_shas:
+                before = len(changes)
+                changes = [c for c in changes if c.sha not in processed_shas]
+                print(f"Skipping {before - len(changes)} already-processed change(s)", file=sys.stderr)
+        except Exception as exc:
+            print(f"Warning: duplicate check failed: {exc}", file=sys.stderr)
+
     for change in changes[:CHANGES_PER_RUN]:
         print(f"Processing change {change.sha[:8]} ({change.title[:60]}...)", file=sys.stderr)
 
         try:
             change_start = time.time()
-            result = _run_agent_on_change(client, change)
+            diffs_for_change = _fetch_change_diffs(gh_client, change) if gh_client else {}
+            result = _run_agent_on_change(client, change, diffs_for_change)
 
             elapsed = time.time() - change_start
             if elapsed > OPENROUTER_TIME_LIMIT_PER_CHANGE:

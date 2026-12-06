@@ -117,6 +117,37 @@ def parse_changes(data: list[dict[str, Any]], branch: str, repo: str) -> list[Ch
     return changes
 
 
+def fetch_commit_files(client: Any, repo: str, sha: str) -> dict[str, str] | None:
+    """Fetch per-file patches for one commit.
+
+    Uses GET /repos/{repo}/commits/{sha}. Returns dict path -> patch text
+    (the "patch" field of each file). Returns None if the request fails
+    or the response is not usable.
+    """
+    url = f"/repos/{repo}/commits/{sha}"
+    try:
+        data = client.get(url, params=None)
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    files = data.get("files")
+    if not isinstance(files, list):
+        return None
+    patches: dict[str, str] = {}
+    for f in files:
+        if not isinstance(f, dict):
+            continue
+        path = f.get("filename")
+        if not isinstance(path, str) or not path:
+            continue
+        patch = f.get("patch")
+        if patch is None:
+            continue
+        patches[path] = str(patch)
+    return patches
+
+
 def fetch_changes(
     client: Any,
     repo: str,
